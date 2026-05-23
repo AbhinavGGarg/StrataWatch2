@@ -4,16 +4,21 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Activity, BarChart3, BrainCircuit, FlaskConical, Globe2, Radar } from "lucide-react";
 import { ActivityFeed } from "@/components/dashboard/ActivityFeed";
-import type { ActivityEvent } from "@/lib/types";
+import { ModeToggle } from "@/components/ModeToggle";
+import type { EventCluster, IntelligenceMode } from "@/lib/types";
 
 interface SidebarProps {
   stats: {
     activeSignals: number;
+    activeClusters?: number;
     highRiskZones: number;
     systemsMonitored: number;
   };
-  activityFeed: ActivityEvent[];
+  clusters: EventCluster[];
   lastUpdated: string;
+  mode: IntelligenceMode;
+  onModeChange: (mode: IntelligenceMode) => void;
+  onSelectRegion?: (regionId: string) => void;
 }
 
 const navigationItems = [
@@ -25,6 +30,11 @@ const navigationItems = [
 ];
 
 const statusCards = [
+  {
+    key: "activeClusters",
+    label: "Active Clusters",
+    accent: "text-cyan-300",
+  },
   {
     key: "activeSignals",
     label: "Active Signals",
@@ -40,7 +50,7 @@ const statusCards = [
     label: "Zones Monitored",
     accent: "text-red-300",
   },
-] as const;
+] as const satisfies ReadonlyArray<{ key: keyof SidebarProps["stats"]; label: string; accent: string }>;
 
 const formatUpdatedLabel = (isoString: string): string =>
   new Date(isoString).toLocaleTimeString([], {
@@ -49,7 +59,14 @@ const formatUpdatedLabel = (isoString: string): string =>
     second: "2-digit",
   });
 
-export function Sidebar({ stats, activityFeed, lastUpdated }: SidebarProps) {
+export function Sidebar({
+  stats,
+  clusters,
+  lastUpdated,
+  mode,
+  onModeChange,
+  onSelectRegion,
+}: SidebarProps) {
   const pathname = usePathname();
   const normalizedPath =
     pathname === "/"
@@ -91,13 +108,17 @@ export function Sidebar({ stats, activityFeed, lastUpdated }: SidebarProps) {
             );
           })}
         </nav>
+
+        <div className="mt-3 border-t border-white/10 pt-3">
+          <ModeToggle mode={mode} onChange={onModeChange} />
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-2">
         {statusCards.map((card) => (
           <div key={card.key} className="rounded-xl border border-white/10 bg-black/20 p-3">
             <p className="text-[11px] uppercase tracking-wide text-zinc-500">{card.label}</p>
-            <p className={`mt-1 text-xl font-semibold ${card.accent}`}>{stats[card.key]}</p>
+            <p className={`mt-1 text-xl font-semibold ${card.accent}`}>{stats[card.key] ?? 0}</p>
           </div>
         ))}
       </div>
@@ -107,7 +128,7 @@ export function Sidebar({ stats, activityFeed, lastUpdated }: SidebarProps) {
       </p>
 
       <div className="min-h-0 flex-1">
-        <ActivityFeed events={activityFeed} />
+        <ActivityFeed clusters={clusters} mode={mode} onSelectRegion={onSelectRegion} />
       </div>
     </aside>
   );

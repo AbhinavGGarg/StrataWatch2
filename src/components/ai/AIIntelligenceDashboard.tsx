@@ -29,6 +29,7 @@ import { PredictiveCascadeGraph } from "@/components/ai/PredictiveCascadeGraph";
 import { useStratawatch } from "@/hooks/use-stratawatch";
 import { SITE_SEED } from "@/mock-data/site-seed";
 import type { AIIntelligenceSnapshot } from "@/lib/ai/types";
+import type { IntelligenceMode } from "@/lib/types";
 import type { ScenarioType } from "@/types/command-types";
 
 const scenarioOptions: Array<{ id: ScenarioType; label: string }> = [
@@ -49,13 +50,15 @@ export function AIIntelligenceDashboard() {
     setSelectedRegionId,
     stats,
     isLoading,
-    activityFeed,
+    eventClusters,
+    regionInsights,
     lastUpdated,
   } = useStratawatch("live");
 
   const [snapshot, setSnapshot] = useState<AIIntelligenceSnapshot | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [demoMode, setDemoMode] = useState(false);
+  const [mode, setMode] = useState<IntelligenceMode>("civilian");
   const [scenarioType, setScenarioType] = useState<ScenarioType>("earthquake_damage");
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -156,7 +159,14 @@ export function AIIntelligenceDashboard() {
 
       <div className="relative z-10 grid min-h-[calc(100vh-7.8rem)] grid-cols-1 gap-3 xl:grid-cols-[310px_minmax(0,1fr)_430px]">
         <motion.div initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.3 }}>
-          <Sidebar stats={stats} activityFeed={activityFeed} lastUpdated={lastUpdated} />
+          <Sidebar
+            stats={stats}
+            clusters={eventClusters}
+            lastUpdated={lastUpdated}
+            mode={mode}
+            onModeChange={setMode}
+            onSelectRegion={setSelectedRegionId}
+          />
         </motion.div>
 
         <motion.div
@@ -170,6 +180,8 @@ export function AIIntelligenceDashboard() {
             selectedRegionId={selectedRegionId}
             onSelectRegion={setSelectedRegionId}
             isLoading={isLoading || isAnalyzing}
+            insights={regionInsights}
+            onOpenCluster={(regionId) => setSelectedRegionId(regionId)}
             hotspotRegionIds={anomalyRegionIds}
           />
 

@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { simulateCascade, getNetworkTemplate } from "@/lib/cascade-engine";
 import { REGION_CATALOG, REGION_LOOKUP } from "@/lib/region-catalog";
+import { buildEventClusters, clusterForRegion } from "@/lib/risk/clustering";
+import { confidenceLabelFromScore } from "@/lib/risk/confidence";
+import { computeRiskFactors, computeSpilloverPressure } from "@/lib/risk/explainability";
 import { formatSignalType, generateSignalBurst, signalToActivityText } from "@/lib/signal-generator";
 import {
   appendRegionEvent,
@@ -10,7 +13,7 @@ import {
   createInitialRegionState,
   recalculateRisk,
 } from "@/lib/risk-engine";
-import type { ActivityEvent, CascadeResult, RegionState, Signal } from "@/lib/types";
+import type { ActivityEvent, CascadeResult, RegionMapInsight, RegionState, Signal } from "@/lib/types";
 
 const ACTIVE_SIGNAL_WINDOW_MS = 1000 * 60 * 60 * 6;
 export type DataMode = "live" | "simulated";
@@ -154,6 +157,59 @@ export const useStratawatch = (dataMode: DataMode = "live") => {
     [signals, selectedRegionId],
   );
 
+  const eventClusters = useMemo(() => buildEventClusters(signals, regions), [signals, regions]);
+
+  const selectedCluster = useMemo(
+    () => clusterForRegion(eventClusters, selectedRegionId),
+    [eventClusters, selectedRegionId],
+  );
+
+  const regionInsights = useMemo(() => {
+    const insightMap: Record<string, RegionMapInsight> = {};
+
+    for (const region of regions) {
+      const cluster = eventClusters.find((entry) => entry.regionId === region.id) ?? null;
+      const riskHistory = region.riskHistory;
+      const recentRisk = riskHistory[riskHistory.length - 1]?.risk ?? region.risk;
+      const previousRisk = riskHistory[riskHistory.length - 2]?.risk ?? recentRisk;
+      const inferredTrend =
+        recentRisk > previousRisk + 0.03
+          ? "rising"
+          : recentRisk < previousRisk - 0.03
+            ? "cooling"
+            : "stable";
+
+      const confidenceScore = cluster?.confidence.score ?? Math.min(0.52, 0.22 + region.risk * 0.46);
+
+      insightMap[region.id] = {
+        regionId: region.id,
+        riskScore: cluster?.riskScore ?? region.risk,
+        confidenceScore,
+        confidenceLabel: confidenceLabelFromScore(confidenceScore),
+        trend: cluster?.trend ?? inferredTrend,
+        spilloverPressure: cluster?.spilloverPressure ?? computeSpilloverPressure(region, regions),
+        topDriver: cluster?.topDriver ?? (region.drivers[0] ? formatSignalType(region.drivers[0]) : "Mixed signals"),
+        lastUpdated: cluster?.lastUpdated ?? lastUpdated,
+        relatedClusterId: cluster?.id ?? null,
+      };
+    }
+
+    return insightMap;
+  }, [eventClusters, lastUpdated, regions]);
+
+  const selectedRegionConfidence = useMemo(
+    () => (selectedCluster ? selectedCluster.confidence : null),
+    [selectedCluster],
+  );
+
+  const selectedRegionRiskFactors = useMemo(() => {
+    if (!selectedRegion) {
+      return [];
+    }
+
+    return computeRiskFactors(selectedRegion, selectedCluster, selectedRegionConfidence, regions);
+  }, [regions, selectedCluster, selectedRegion, selectedRegionConfidence]);
+
   const stats = useMemo(() => {
     const activeSignals = signals.filter(
       (signal) => Date.now() - new Date(signal.timestamp).getTime() < ACTIVE_SIGNAL_WINDOW_MS,
@@ -162,10 +218,11 @@ export const useStratawatch = (dataMode: DataMode = "live") => {
 
     return {
       activeSignals,
+      activeClusters: eventClusters.length,
       highRiskZones,
       systemsMonitored: regions.length,
     };
-  }, [regions, signals]);
+  }, [eventClusters.length, regions, signals]);
 
   const triggerDisruption = () => {
     if (!selectedRegion) {
@@ -200,6 +257,11 @@ export const useStratawatch = (dataMode: DataMode = "live") => {
     stats,
     isLoading,
     activityFeed,
+    eventClusters,
+    selectedCluster,
+    selectedRegionConfidence,
+    selectedRegionRiskFactors,
+    regionInsights,
     triggerDisruption,
     cascadeResult,
     lastUpdated,

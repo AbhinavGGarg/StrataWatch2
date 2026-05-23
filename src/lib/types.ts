@@ -5,6 +5,9 @@ export type SignalType =
   | "infrastructure_disruption";
 
 export type SignalSource = "simulated" | "usgs" | "eonet" | "open_meteo" | "google_news";
+export type IntelligenceMode = "civilian" | "analyst";
+export type ConfidenceLabel = "Low" | "Medium" | "Medium-high" | "High";
+export type TrendDirection = "rising" | "stable" | "cooling";
 
 export type RiskBand = "low" | "medium" | "high" | "critical";
 
@@ -48,6 +51,102 @@ export interface ActivityEvent {
   level: "info" | "warning" | "critical";
   message: string;
   regionId?: string;
+}
+
+export interface Alert {
+  id: string;
+  timestamp: string;
+  regionId: string;
+  regionName: string;
+  eventCategory: SignalType;
+  source: SignalSource;
+  sourceLabel: string;
+  severity: number;
+  message: string;
+  details?: string;
+  keywords: string[];
+}
+
+export interface ConfidenceComponent {
+  key:
+    | "unique_source_count"
+    | "report_count"
+    | "recency"
+    | "source_diversity"
+    | "agreement"
+    | "data_quality";
+  label: string;
+  score: number;
+  weight: number;
+  contribution: number;
+  evidence: string;
+}
+
+export interface ConfidenceBreakdown {
+  score: number;
+  label: ConfidenceLabel;
+  components: ConfidenceComponent[];
+  summary: string;
+}
+
+export interface EventCluster {
+  id: string;
+  title: string;
+  regionId: string;
+  regionName: string;
+  eventCategory: SignalType;
+  riskScore: number;
+  confidence: ConfidenceBreakdown;
+  trend: TrendDirection;
+  reportCount: number;
+  sourceCount: number;
+  lastUpdated: string;
+  updatedLabel: string;
+  spilloverPressure: number;
+  topDrivers: SignalType[];
+  topDriver: string;
+  explanation: string;
+  badges: string[];
+  alerts: Alert[];
+}
+
+export interface RiskFactor {
+  id:
+    | "news_sentiment_spike"
+    | "event_velocity"
+    | "spatial_spillover_pressure"
+    | "source_diversity"
+    | "recency_decay"
+    | "civilian_disruption";
+  label: string;
+  contribution: number;
+  evidence: string;
+}
+
+export interface SimulationInput {
+  clusterId: string;
+  clusterTitle: string;
+  regionId: string;
+  regionName: string;
+  riskScore: number;
+  confidenceScore: number;
+  topDrivers: string[];
+  spilloverPressure: number;
+  eventCategory: string;
+  trend: TrendDirection;
+  lastUpdated: string;
+}
+
+export interface RegionMapInsight {
+  regionId: string;
+  riskScore: number;
+  confidenceScore: number;
+  confidenceLabel: ConfidenceLabel;
+  trend: TrendDirection;
+  spilloverPressure: number;
+  topDriver: string;
+  lastUpdated: string;
+  relatedClusterId: string | null;
 }
 
 export interface SystemNode {

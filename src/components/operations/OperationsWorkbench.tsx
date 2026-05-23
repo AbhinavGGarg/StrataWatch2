@@ -3,21 +3,27 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Building2, Compass, Globe2, Sparkles, TowerControl } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { ImpactSandbox } from "@/components/ImpactSandbox";
 import { BriefingPanel } from "@/components/dashboard/BriefingPanel";
 import { MapPanel } from "@/components/dashboard/MapPanel";
 import { Sidebar } from "@/components/dashboard/Sidebar";
 import { LocalImpactSimulationPanel } from "@/components/simulation/LocalImpactSimulationPanel";
 import type { DataMode } from "@/hooks/use-stratawatch";
+import { parseSimulationInput } from "@/lib/risk/simulationInput";
 import { DEMO_MODE_SCRIPT } from "@/mock-data/demo-mode";
 import { useStratawatch } from "@/hooks/use-stratawatch";
 import { useCommandStore } from "@/store/command-store";
 import type { BuildingSimulationResult, ScenarioType } from "@/types/command-types";
+import type { IntelligenceMode } from "@/lib/types";
 
 interface OperationsWorkbenchProps {
   dataMode?: DataMode;
 }
 
 export function OperationsWorkbench({ dataMode = "live" }: OperationsWorkbenchProps) {
+  const [mode, setMode] = useState<IntelligenceMode>("civilian");
+  const searchParams = useSearchParams();
   const {
     regions,
     selectedRegion,
@@ -26,7 +32,11 @@ export function OperationsWorkbench({ dataMode = "live" }: OperationsWorkbenchPr
     selectedRegionSignals,
     stats,
     isLoading,
-    activityFeed,
+    eventClusters,
+    selectedCluster,
+    selectedRegionConfidence,
+    selectedRegionRiskFactors,
+    regionInsights,
     triggerDisruption,
     lastUpdated,
     formatSignalType,
@@ -41,7 +51,6 @@ export function OperationsWorkbench({ dataMode = "live" }: OperationsWorkbenchPr
   const setScenario = useCommandStore((state) => state.setScenario);
   const selectedSite = useCommandStore((state) => state.selectedSite);
   const sites = useCommandStore((state) => state.sites);
-  const opsFeed = useCommandStore((state) => state.opsFeed);
   const pushOpsFeed = useCommandStore((state) => state.pushOpsFeed);
   const setDemoMode = useCommandStore((state) => state.setDemoMode);
   const [demoRunning, setDemoRunning] = useState(false);
@@ -83,11 +92,13 @@ export function OperationsWorkbench({ dataMode = "live" }: OperationsWorkbenchPr
     [],
   );
 
-  const blendedActivity = useMemo(() => {
-    return [...opsFeed, ...activityFeed]
-      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-      .slice(0, 40);
-  }, [activityFeed, opsFeed]);
+  const sandboxInput = useMemo(() => parseSimulationInput(searchParams), [searchParams]);
+
+  useEffect(() => {
+    if (sandboxInput?.regionId) {
+      setSelectedRegionId(sandboxInput.regionId);
+    }
+  }, [sandboxInput?.regionId, setSelectedRegionId]);
 
   const inferScenarioFromEvent = (title: string, message: string): ScenarioType => {
     const text = `${title} ${message}`.toLowerCase();
@@ -238,7 +249,14 @@ export function OperationsWorkbench({ dataMode = "live" }: OperationsWorkbenchPr
 
       <div className="relative z-10 grid min-h-[calc(100vh-8rem)] grid-cols-1 gap-3 xl:grid-cols-[300px_minmax(0,1fr)_420px]">
         <motion.div initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.32 }}>
-          <Sidebar stats={stats} activityFeed={blendedActivity} lastUpdated={lastUpdated} />
+          <Sidebar
+            stats={stats}
+            clusters={eventClusters}
+            lastUpdated={lastUpdated}
+            mode={mode}
+            onModeChange={setMode}
+            onSelectRegion={setSelectedRegionId}
+          />
         </motion.div>
 
         <motion.div
@@ -252,6 +270,8 @@ export function OperationsWorkbench({ dataMode = "live" }: OperationsWorkbenchPr
             selectedRegionId={selectedRegionId}
             onSelectRegion={setSelectedRegionId}
             isLoading={isLoading}
+            insights={regionInsights}
+            onOpenCluster={(regionId) => setSelectedRegionId(regionId)}
           />
 
           <section className="rounded-2xl border border-white/10 bg-zinc-900/70 p-3">
@@ -301,8 +321,14 @@ export function OperationsWorkbench({ dataMode = "live" }: OperationsWorkbenchPr
               selectedRegion={selectedRegion}
               signals={selectedRegionSignals}
               formatSignalType={formatSignalType}
+              mode={mode}
+              cluster={selectedCluster}
+              confidence={selectedRegionConfidence}
+              factors={selectedRegionRiskFactors}
             />
           </div>
+
+          <ImpactSandbox input={sandboxInput} mode={mode} />
 
           <div className="rounded-2xl border border-white/10 bg-zinc-900/70 p-3">
             <div className="mb-2 flex items-center gap-1 text-xs text-zinc-300">

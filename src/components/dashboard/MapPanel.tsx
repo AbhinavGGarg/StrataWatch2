@@ -2,22 +2,32 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cellToBoundary } from "h3-js";
-import { Info } from "lucide-react";
-import type { RegionState } from "@/lib/types";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Info } from "lucide-react";
+import { confidenceLabelFromScore } from "@/lib/risk/confidence";
+import type { RegionMapInsight, RegionState } from "@/lib/types";
 
 interface MapPanelProps {
   regions: RegionState[];
   selectedRegionId: string | null;
   onSelectRegion: (regionId: string) => void;
   isLoading: boolean;
+  insights: Record<string, RegionMapInsight>;
+  onOpenCluster?: (regionId: string) => void;
   hotspotRegionIds?: string[];
 }
 
 interface HoverDetails {
   x: number;
   y: number;
+  regionId: string;
   name: string;
   risk: number;
+  confidence: number;
+  trend: "rising" | "stable" | "cooling";
+  spillover: number;
+  topDriver: string;
+  lastUpdated: string;
+  relatedClusterId: string | null;
   drivers: string;
 }
 
@@ -78,16 +88,29 @@ const FILL_LAYER_ID = "risk-hex-fill";
 const OUTLINE_LAYER_ID = "risk-hex-outline";
 const HIGHLIGHT_LAYER_ID = "risk-hex-highlight";
 const HOTSPOT_LAYER_ID = "risk-hex-hotspots";
+const SPILLOVER_LAYER_ID = "risk-hex-spillover";
 
 const defaultStyle = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
 
 const clamp = (value: number, min = 0, max = 1): number => Math.max(min, Math.min(max, value));
 
 const riskToPercent = (value: number): string => `${Math.round(clamp(value) * 100)}%`;
+const trendArrow = (trend: HoverDetails["trend"]) =>
+  trend === "rising" ? (
+    <ArrowUpRight className="h-3.5 w-3.5 text-red-300" />
+  ) : trend === "cooling" ? (
+    <ArrowDownRight className="h-3.5 w-3.5 text-cyan-300" />
+  ) : (
+    <ArrowRight className="h-3.5 w-3.5 text-zinc-300" />
+  );
 
-const toGeoJson = (regions: RegionState[]): GeoJSON.FeatureCollection<GeoJSON.Polygon> => ({
+const toGeoJson = (
+  regions: RegionState[],
+  insights: Record<string, RegionMapInsight>,
+): GeoJSON.FeatureCollection<GeoJSON.Polygon> => ({
   type: "FeatureCollection",
   features: regions.map((region) => {
+    const insight = insights[region.id];
     const boundary = cellToBoundary(region.hexId, true) as Array<[number, number]>;
     const closedBoundary = [...boundary, boundary[0]];
 
@@ -97,7 +120,13 @@ const toGeoJson = (regions: RegionState[]): GeoJSON.FeatureCollection<GeoJSON.Po
       properties: {
         id: region.id,
         name: region.name,
-        risk: Number(region.risk.toFixed(4)),
+        risk: Number((insight?.riskScore ?? region.risk).toFixed(4)),
+        confidence: Number((insight?.confidenceScore ?? Math.min(0.5, region.risk * 0.6 + 0.2)).toFixed(4)),
+        trend: insight?.trend ?? "stable",
+        spillover: Number((insight?.spilloverPressure ?? Math.min(1, region.risk * 0.72)).toFixed(4)),
+        topDriver: insight?.topDriver ?? "Mixed signals",
+        lastUpdated: insight?.lastUpdated ?? new Date().toISOString(),
+        relatedClusterId: insight?.relatedClusterId ?? "",
         drivers:
           region.drivers.length > 0
             ? region.drivers
@@ -159,6 +188,8 @@ export function MapPanel({
   selectedRegionId,
   onSelectRegion,
   isLoading,
+  insights,
+  onOpenCluster,
   hotspotRegionIds = [],
 }: MapPanelProps) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -168,7 +199,7 @@ export function MapPanel({
   const [mapReady, setMapReady] = useState(false);
   const [mapProvider, setMapProvider] = useState<"mapbox" | "maplibre" | null>(null);
 
-  const geojson = useMemo(() => toGeoJson(regions), [regions]);
+  const geojson = useMemo(() => toGeoJson(regions, insights), [regions, insights]);
   const geojsonRef = useRef(geojson);
   const selectedRegionIdRef = useRef(selectedRegionId);
   const hotspotRegionIdsRef = useRef(hotspotRegionIds);
@@ -263,8 +294,19 @@ export function MapPanel({
             type: "line",
             source: SOURCE_ID,
             paint: {
-              "line-width": 0.8,
-              "line-color": "rgba(255,255,255,0.15)",
+              "line-width": ["interpolate", ["linear"], ["get", "confidence"], 0, 0.8, 1, 2.4],
+              "line-color": [
+                "interpolate",
+                ["linear"],
+                ["get", "confidence"],
+                0,
+                "#ef4444",
+                0.5,
+                "#f59e0b",
+                1,
+                "#10b981",
+              ],
+              "line-opacity": 0.75,
             },
           });
         }
@@ -296,6 +338,26 @@ export function MapPanel({
           });
         }
 
+        if (!map.getLayer(SPILLOVER_LAYER_ID)) {
+          map.addLayer({
+            id: SPILLOVER_LAYER_ID,
+            type: "fill",
+            source: SOURCE_ID,
+            paint: {
+              "fill-color": "#22d3ee",
+              "fill-opacity": [
+                "interpolate",
+                ["linear"],
+                ["get", "spillover"],
+                0,
+                0.01,
+                1,
+                0.13,
+              ],
+            },
+          });
+        }
+
         map.on("mousemove", FILL_LAYER_ID, (event) => {
           const feature = event.features?.[0];
           const properties = feature?.properties;
@@ -307,9 +369,16 @@ export function MapPanel({
 
           setHoverDetails({
             x: event.point.x,
+            regionId: readStringProp(properties, "id", ""),
             y: event.point.y,
             name: readStringProp(properties, "name", "Unknown Region"),
             risk: readNumberProp(properties, "risk", 0),
+            confidence: readNumberProp(properties, "confidence", 0),
+            trend: readStringProp(properties, "trend", "stable") as HoverDetails["trend"],
+            spillover: readNumberProp(properties, "spillover", 0),
+            topDriver: readStringProp(properties, "topDriver", "Mixed signals"),
+            lastUpdated: readStringProp(properties, "lastUpdated", new Date().toISOString()),
+            relatedClusterId: readStringProp(properties, "relatedClusterId", "") || null,
             drivers: readStringProp(properties, "drivers", "No dominant drivers"),
           });
         });
@@ -403,15 +472,35 @@ export function MapPanel({
 
       {hoverDetails && (
         <div
-          className="pointer-events-none absolute z-20 w-56 rounded-xl border border-white/10 bg-zinc-950/95 p-3 shadow-lg shadow-black/50"
+          className="absolute z-20 w-64 rounded-xl border border-white/10 bg-zinc-950/95 p-3 shadow-lg shadow-black/50"
           style={{
             left: hoverDetails.x + 18,
             top: hoverDetails.y + 66,
           }}
         >
           <p className="text-sm font-semibold text-zinc-100">{hoverDetails.name}</p>
-          <p className="mt-1 text-xs text-zinc-400">Risk score: {riskToPercent(hoverDetails.risk)}</p>
-          <p className="mt-2 text-xs leading-relaxed text-zinc-300">Drivers: {hoverDetails.drivers}</p>
+          <div className="mt-1 grid grid-cols-2 gap-1 text-[11px] text-zinc-300">
+            <p>Risk: {riskToPercent(hoverDetails.risk)}</p>
+            <p>Confidence: {confidenceLabelFromScore(hoverDetails.confidence)}</p>
+            <p className="inline-flex items-center gap-1">
+              Trend: {trendArrow(hoverDetails.trend)} {hoverDetails.trend}
+            </p>
+            <p>Spillover: {riskToPercent(hoverDetails.spillover)}</p>
+          </div>
+          <p className="mt-1 text-[11px] text-zinc-400">Top driver: {hoverDetails.topDriver}</p>
+          <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">Drivers: {hoverDetails.drivers}</p>
+          <p className="mt-1 text-[10px] uppercase tracking-wide text-zinc-500">
+            Updated {new Date(hoverDetails.lastUpdated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+          </p>
+          {hoverDetails.relatedClusterId && onOpenCluster ? (
+            <button
+              type="button"
+              onClick={() => onOpenCluster(hoverDetails.regionId)}
+              className="mt-2 rounded-md border border-cyan-400/35 bg-cyan-500/12 px-2 py-1 text-[11px] text-cyan-100"
+            >
+              Open related cluster
+            </button>
+          ) : null}
         </div>
       )}
 

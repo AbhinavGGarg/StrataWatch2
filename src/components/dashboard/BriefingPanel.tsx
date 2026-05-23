@@ -2,14 +2,28 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { AlertTriangle, Brain, Clock3, ShieldAlert } from "lucide-react";
-import { generateBriefingText } from "@/lib/briefing";
-import type { RegionState, Signal } from "@/lib/types";
+import { CivilianActionCard } from "@/components/CivilianActionCard";
+import { ConfidenceBadge } from "@/components/ConfidenceBadge";
+import { RiskExplanationPanel } from "@/components/RiskExplanationPanel";
 import { RiskTrendChart } from "@/components/dashboard/RiskTrendChart";
+import { generateBriefingText } from "@/lib/briefing";
+import type {
+  ConfidenceBreakdown,
+  EventCluster,
+  IntelligenceMode,
+  RegionState,
+  RiskFactor,
+  Signal,
+} from "@/lib/types";
 
 interface BriefingPanelProps {
   selectedRegion: RegionState | null;
   signals: Signal[];
   formatSignalType: (type: Signal["type"]) => string;
+  mode: IntelligenceMode;
+  cluster: EventCluster | null;
+  confidence: ConfidenceBreakdown | null;
+  factors: RiskFactor[];
 }
 
 const riskBarColor = (risk: number): string => {
@@ -40,49 +54,49 @@ const riskLabel = (risk: number): string => {
   return "Low";
 };
 
-const recommendedActions = (region: RegionState, drivers: string[]): string[] => {
-  if (region.risk >= 0.8) {
-    return [
-      "Avoid non-essential movement in this zone and delay travel through nearby transit nodes.",
-      "Keep one trusted local source open for rapid updates and verify route status before departure.",
-      "Prepare a 24-hour contingency plan for shelter, transport, and communications.",
-    ];
+const whatChanged = (cluster: EventCluster | null): string => {
+  if (!cluster) {
+    return "No dominant cluster shift detected in this region window.";
   }
 
-  if (region.risk >= 0.62) {
-    return [
-      "Use daylight travel windows where possible and avoid known chokepoints.",
-      "Monitor alerts for rapid escalation in the next 30-60 minutes.",
-      `Watch these drivers closely: ${drivers.slice(0, 2).join(", ") || "regional instability indicators"}.`,
-    ];
+  if (cluster.trend === "rising") {
+    return `Report velocity is rising across ${cluster.sourceCount} sources with ${cluster.reportCount} corroborating alerts.`;
   }
 
-  if (region.risk >= 0.36) {
-    return [
-      "Continue normal activity with caution and keep alternate routes available.",
-      "Track local advisories for sudden service disruption or movement restrictions.",
-      "Check in with contacts before moving across unfamiliar areas.",
-    ];
+  if (cluster.trend === "cooling") {
+    return "Alert volume is cooling, but monitoring remains active for spillover effects.";
   }
 
-  return [
-    "No immediate civilian safety action required.",
-    "Keep passive monitoring enabled for early warning changes.",
-    "Review route options before long-distance movement.",
-  ];
+  return "Signals are stable with steady corroboration in the current monitoring window.";
+};
+
+const whatToCheckNext = (cluster: EventCluster | null): string => {
+  if (!cluster) {
+    return "Check local advisories and route-service status before non-essential movement.";
+  }
+
+  if (cluster.trend === "rising") {
+    return "Recheck mobility advisories, service continuity, and official guidance in the next 30-60 minutes.";
+  }
+
+  return "Track updates from at least two independent sources and monitor trend direction for changes.";
 };
 
 export function BriefingPanel({
   selectedRegion,
   signals,
   formatSignalType,
+  mode,
+  cluster,
+  confidence,
+  factors,
 }: BriefingPanelProps) {
   return (
     <aside className="h-full min-h-0 overflow-y-auto rounded-3xl border border-white/10 bg-zinc-900/78 p-4 shadow-2xl shadow-black/30 backdrop-blur">
       <div className="mb-4">
         <div>
           <h2 className="text-sm font-semibold text-zinc-100">Civilian Safety Brief</h2>
-          <p className="text-xs text-zinc-400">What is changing, where risk is rising, and what to do next</p>
+          <p className="text-xs text-zinc-400">Transparent risk and confidence view for civilian awareness decisions</p>
         </div>
       </div>
 
@@ -102,10 +116,13 @@ export function BriefingPanel({
           ) : (
             <>
               <div className="rounded-xl border border-white/10 bg-black/30 p-3">
-                <div className="mb-2 flex items-center justify-between">
+                <div className="mb-2 flex items-start justify-between gap-2">
                   <div className="inline-flex items-center gap-2">
                     <ShieldAlert className="h-4 w-4 text-amber-300" />
-                    <p className="text-sm font-semibold text-zinc-100">{selectedRegion.name}</p>
+                    <div>
+                      <p className="text-sm font-semibold text-zinc-100">{selectedRegion.name}</p>
+                      <p className="text-[11px] text-zinc-400">{cluster?.title ?? "No dominant cluster selected"}</p>
+                    </div>
                   </div>
                   <div className="text-right">
                     <p className="text-sm font-semibold text-zinc-50">{formatRisk(selectedRegion.risk)}</p>
@@ -118,7 +135,10 @@ export function BriefingPanel({
                     style={{ width: `${Math.max(8, Math.round(selectedRegion.risk * 100))}%` }}
                   />
                 </div>
-                <p className="mt-2 text-xs leading-relaxed text-zinc-300">{generateBriefingText(selectedRegion)}</p>
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <p className="text-xs leading-relaxed text-zinc-300">{generateBriefingText(selectedRegion)}</p>
+                  {confidence ? <ConfidenceBadge label={confidence.label} score={confidence.score} /> : null}
+                </div>
               </div>
 
               <section className="rounded-xl border border-white/10 bg-black/28 p-3">
@@ -145,6 +165,35 @@ export function BriefingPanel({
                 </div>
               </section>
 
+              {mode === "civilian" ? (
+                <section className="rounded-xl border border-white/10 bg-black/28 p-3">
+                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-300">Civilian Snapshot</h3>
+                  <p className="text-xs text-zinc-300">
+                    <span className="text-zinc-100">What changed:</span> {whatChanged(cluster)}
+                  </p>
+                  <p className="mt-2 text-xs text-zinc-300">
+                    <span className="text-zinc-100">What to check next:</span> {whatToCheckNext(cluster)}
+                  </p>
+                </section>
+              ) : (
+                <section className="rounded-xl border border-white/10 bg-black/28 p-3">
+                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-300">Analyst View</h3>
+                  <div className="space-y-1 text-xs text-zinc-300">
+                    <p>Trend: {cluster?.trend ?? "stable"}</p>
+                    <p>Spillover Pressure: {cluster ? `${Math.round(cluster.spilloverPressure * 100)}%` : "n/a"}</p>
+                    <p>Top Driver: {cluster?.topDriver ?? "mixed"}</p>
+                    <p>Confidence Formula: source count + report count + recency + diversity + agreement + data quality</p>
+                    {confidence?.components.map((component) => (
+                      <p key={component.key} className="text-[11px] text-zinc-400">
+                        • {component.label}: {Math.round(component.contribution * 100)} contribution points
+                      </p>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              <RiskExplanationPanel factors={factors} mode={mode} />
+
               <section className="rounded-xl border border-white/10 bg-black/28 p-3">
                 <div className="mb-2 flex items-center gap-1.5">
                   <Clock3 className="h-4 w-4 text-zinc-200" />
@@ -155,12 +204,12 @@ export function BriefingPanel({
                     <p className="text-xs text-zinc-500">No recent activity detected for this region.</p>
                   ) : (
                     <>
-                      {[...new Set(selectedRegion.recentEvents)].slice(0, 4).map((event, index) => (
+                      {[...new Set(selectedRegion.recentEvents)].slice(0, 3).map((event, index) => (
                         <p key={`${event}-${index}`} className="text-xs text-zinc-300">
                           • {event}
                         </p>
                       ))}
-                      {signals.slice(0, 3).map((signal) => (
+                      {signals.slice(0, 4).map((signal) => (
                         <p key={signal.id} className="text-xs text-zinc-400">
                           • {signal.source === "simulated" ? "Simulated" : "Live"} · {formatSignalType(signal.type)} (
                           {Math.round(signal.severity * 100)}%), {formatTimeAgo(signal.timestamp)}
@@ -171,22 +220,26 @@ export function BriefingPanel({
                 </div>
               </section>
 
-              <section className="rounded-xl border border-white/10 bg-black/28 p-3">
-                <div className="mb-2 flex items-center gap-1.5">
-                  <AlertTriangle className="h-4 w-4 text-zinc-200" />
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-300">What Civilians Should Do Now</h3>
-                </div>
-                <div className="space-y-2">
-                  {recommendedActions(
-                    selectedRegion,
-                    selectedRegion.drivers.map((driver) => formatSignalType(driver).toLowerCase()),
-                  ).map((action) => (
-                    <p key={action} className="text-xs leading-relaxed text-zinc-300">
-                      • {action}
-                    </p>
-                  ))}
-                </div>
-              </section>
+              <CivilianActionCard />
+
+              {mode === "analyst" && cluster ? (
+                <section className="rounded-xl border border-white/10 bg-black/28 p-3">
+                  <h3 className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-300">
+                    <AlertTriangle className="h-3.5 w-3.5 text-amber-300" />
+                    Source Cluster Drill-down
+                  </h3>
+                  <div className="space-y-1">
+                    {cluster.alerts.slice(0, 8).map((alert) => (
+                      <div key={alert.id} className="rounded-lg border border-white/10 bg-black/20 p-2">
+                        <p className="text-xs text-zinc-200">{alert.message}</p>
+                        <p className="text-[11px] text-zinc-500">
+                          {alert.sourceLabel} · {Math.round(alert.severity * 100)}% · {formatTimeAgo(alert.timestamp)}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
             </>
           )}
         </motion.div>

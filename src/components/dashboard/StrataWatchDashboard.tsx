@@ -4,9 +4,11 @@ import { motion } from "framer-motion";
 import { BriefingPanel } from "@/components/dashboard/BriefingPanel";
 import { MapPanel } from "@/components/dashboard/MapPanel";
 import { SignalsPanel } from "@/components/dashboard/SignalsPanel";
+import { useState } from "react";
 import type { DataMode } from "@/hooks/use-stratawatch";
 import { Sidebar } from "@/components/dashboard/Sidebar";
 import { useStratawatch } from "@/hooks/use-stratawatch";
+import type { IntelligenceMode } from "@/lib/types";
 
 export type DashboardView = "overview" | "signals" | "risk-map";
 
@@ -16,6 +18,7 @@ interface StrataWatchDashboardProps {
 }
 
 export function StrataWatchDashboard({ view, dataMode = "live" }: StrataWatchDashboardProps) {
+  const [mode, setMode] = useState<IntelligenceMode>("civilian");
   const {
     regions,
     signals,
@@ -25,7 +28,11 @@ export function StrataWatchDashboard({ view, dataMode = "live" }: StrataWatchDas
     selectedRegionSignals,
     stats,
     isLoading,
-    activityFeed,
+    eventClusters,
+    selectedCluster,
+    selectedRegionConfidence,
+    selectedRegionRiskFactors,
+    regionInsights,
     lastUpdated,
     formatSignalType,
   } = useStratawatch(dataMode);
@@ -39,6 +46,8 @@ export function StrataWatchDashboard({ view, dataMode = "live" }: StrataWatchDas
             selectedRegionId={selectedRegionId}
             onSelectRegion={setSelectedRegionId}
             isLoading={isLoading}
+            insights={regionInsights}
+            onOpenCluster={(regionId) => setSelectedRegionId(regionId)}
           />
           <SignalsPanel signals={signals} regions={regions} formatSignalType={formatSignalType} />
         </div>
@@ -51,6 +60,8 @@ export function StrataWatchDashboard({ view, dataMode = "live" }: StrataWatchDas
         selectedRegionId={selectedRegionId}
         onSelectRegion={setSelectedRegionId}
         isLoading={isLoading}
+        insights={regionInsights}
+        onOpenCluster={(regionId) => setSelectedRegionId(regionId)}
       />
     );
   };
@@ -66,7 +77,14 @@ export function StrataWatchDashboard({ view, dataMode = "live" }: StrataWatchDas
 
       <div className={`relative z-10 grid min-h-[calc(100vh-1.5rem)] grid-cols-1 gap-3 ${gridColumnsClass}`}>
         <motion.div initial={{ opacity: 0, x: -18 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.35 }}>
-          <Sidebar stats={stats} activityFeed={activityFeed} lastUpdated={lastUpdated} />
+          <Sidebar
+            stats={stats}
+            clusters={eventClusters}
+            lastUpdated={lastUpdated}
+            mode={mode}
+            onModeChange={setMode}
+            onSelectRegion={setSelectedRegionId}
+          />
         </motion.div>
 
         <motion.div
@@ -84,6 +102,10 @@ export function StrataWatchDashboard({ view, dataMode = "live" }: StrataWatchDas
               selectedRegion={selectedRegion}
               signals={selectedRegionSignals}
               formatSignalType={formatSignalType}
+              mode={mode}
+              cluster={selectedCluster}
+              confidence={selectedRegionConfidence}
+              factors={selectedRegionRiskFactors}
             />
           </motion.div>
         )}
